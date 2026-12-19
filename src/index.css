@@ -1391,3 +1391,10 @@ main:has(> .productos-oferta){
 @media (min-width: 901px) {
   .sigo-aviso-vencimiento { margin-top: 64px; }
 }
+
+@media (max-width: 640px) {
+  .sigo-price-list-compact table.ajuste-importe { min-width: 0 !important; }
+  .sigo-price-list-compact table.ajuste-importe tr > :nth-child(1) { width: 32% !important; }
+  .sigo-price-list-compact table.ajuste-importe tr > :nth-child(2) { width: 16% !important; }
+  .sigo-price-list-compact table.ajuste-importe tr > :nth-child(n+3) { width: 26% !important; }
+}
