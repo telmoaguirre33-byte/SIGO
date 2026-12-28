@@ -29,6 +29,13 @@ const mocks = {
       },
       rpc(name, args) {
         switch (name) {
+          case 'sigo_mis_bloqueos': return Promise.resolve(ok(estado().activa ? [] : [{motivo:'Empresa suspendida manualmente'}]));
+          case 'matriz_accesos_sigo': return Promise.resolve(ok([{empresa_id:empresa().empresa_id, motivo: estado().activa ? null : 'Empresa suspendida manualmente', vence:estado().fecha, vencida:estado().vencida}]));
+          case 'matriz_vencimiento_sigo':
+            if (!estado().superadmin || args.p_empresa_id !== empresa().empresa_id) throw new Error('Operación sin autorización');
+            estado().fecha=args.p_fecha;
+            estado().vencida=false;
+            return Promise.resolve(ok(null));
           case 'mis_empresas_sigo': return Promise.resolve(ok(estado().activa && !estado().nueva ? [empresa()] : []));
           case 'crear_empresa':
             window.altas++;
@@ -120,6 +127,7 @@ try {
 
     await mostrar({ activa: false });
     await page.getByRole("heading", { name: "Acceso a la empresa no disponible" }).waitFor();
+    await page.getByText("Empresa suspendida manualmente").waitFor();
     assert.equal(await operar.count(), 0);
     assert.equal(await page.evaluate(() => window.altas), 0);
     await page.evaluate(() => { window.fixture.activa = true; });
@@ -129,6 +137,11 @@ try {
 
     await mostrar({ superadmin: true });
     await page.getByRole("button", { name: "Matriz", exact: true }).click();
+    await page.getByText("Vencida · solo aviso").waitFor();
+    await page.locator('input[name="fecha"]').fill("2027-01-29");
+    await page.getByRole("button", {name:"Guardar fecha"}).click();
+    await page.getByText("Vigente", {exact:true}).waitFor();
+    assert.equal(await page.locator('input[name="fecha"]').inputValue(), "2027-01-29");
     await page.getByRole("button", { name: "Suspender", exact: true }).click();
     await page.getByRole("button", { name: "Reactivar", exact: true }).click();
     await page.getByRole("button", { name: "Suspender", exact: true }).waitFor();

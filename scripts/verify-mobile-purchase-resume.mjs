@@ -91,7 +91,7 @@ function harness() {
     leerEmpresaActivaGuardada: () => null,
     resolverEmpresaActiva: (list, preferred) => list.find(x => x.empresa_id === preferred) ?? list[0] ?? null,
   };
-  const supabase = { auth: {
+  const supabase = { rpc: async () => ({ data: [], error: null }), auth: {
     getUser: async () => state.pendingAuth ? await state.pendingAuth : { data: { user: state.user }, error: state.authError },
     updateUser: async () => ({ error: null }),
     signOut: async () => { state.signouts++; state.user = null; },
@@ -106,7 +106,7 @@ function harness() {
       if (name === "./supabase") return { supabase };
       if (name === "./adminPush") return { cerrarSesionConPushRevocado: async () => { await supabase.auth.signOut(); } };
       throw new Error(`Unexpected import: ${name}`);
-    }, document, console: { error() {}, warn(...args) { state.warnings.push(args); } },
+    }, document, window: { setInterval() {}, clearInterval() {} }, console: { error() {}, warn(...args) { state.warnings.push(args); } },
   });
   Component = exports.default;
   function render() {

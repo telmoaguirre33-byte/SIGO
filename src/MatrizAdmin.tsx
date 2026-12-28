@@ -12,11 +12,13 @@ type EmpresaMatriz = {
   razon_social: string | null;
   cuit: string | null;
   activa: boolean;
+  motivo: string | null;
+  vence: string | null;
+  vencida: boolean;
   created_at: string;
   owner_email: string | null;
   owner_telefono: string | null;
   trial_started_at: string;
-  trial_days: number;
   usuarios_activos: number;
   administradores: number;
   vendedores: number;
@@ -72,10 +74,11 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
     setLoading(true);
     setError("");
     try {
-      const [resumenResp, empresasResp, mayoristaResp] = await Promise.all([
+      const [resumenResp, empresasResp, mayoristaResp, accesosResp] = await Promise.all([
         supabase.rpc("matriz_resumen_sigo"),
         supabase.rpc("matriz_listar_empresas_sigo"),
         supabase.rpc("matriz_listar_mayorista_modulos_sigo"),
+        supabase.rpc("matriz_accesos_sigo"),
       ]);
       if (resumenResp.error) throw resumenResp.error;
       if (empresasResp.error) throw empresasResp.error;
@@ -85,37 +88,48 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
         ((mayoristaResp.data ?? []) as Array<{ empresa_id: string; mayorista_habilitado: boolean }>).map((fila) => [String(fila.empresa_id), Boolean(fila.mayorista_habilitado)]),
       );
 
+      if (accesosResp.error) throw accesosResp.error;
+      type Acceso = Pick<EmpresaMatriz, "empresa_id" | "motivo" | "vence" | "vencida"> & { titular: string | null };
+      const accesos = new Map((accesosResp.data as Acceso[]).map(a => [a.empresa_id, a]));
+      const suspendidas = [...accesos.values()].filter(a => a.motivo).length;
       const filaResumen = Array.isArray(resumenResp.data) ? resumenResp.data[0] : resumenResp.data;
       setResumen({
         empresas_total: normalizarNumero(filaResumen?.empresas_total),
-        empresas_activas: normalizarNumero(filaResumen?.empresas_activas),
-        empresas_suspendidas: normalizarNumero(filaResumen?.empresas_suspendidas),
+        empresas_activas: accesos.size - suspendidas,
+        empresas_suspendidas: suspendidas,
         usuarios_activos: normalizarNumero(filaResumen?.usuarios_activos),
         clientes_portal: normalizarNumero(filaResumen?.clientes_portal),
       });
-      setEmpresas(((empresasResp.data ?? []) as any[]).map((fila) => ({
-        empresa_id: String(fila.empresa_id),
-        nombre: String(fila.nombre ?? "Empresa"),
-        razon_social: typeof fila.razon_social === "string" ? fila.razon_social : null,
-        cuit: typeof fila.cuit === "string" ? fila.cuit : null,
-        activa: Boolean(fila.activa),
-        created_at: String(fila.created_at ?? ""),
-        owner_email: typeof fila.owner_email === "string" ? fila.owner_email : null,
-        owner_telefono: typeof fila.owner_telefono === "string" ? fila.owner_telefono : null,
-        trial_started_at: String(fila.trial_started_at ?? fila.created_at ?? ""),
-        trial_days: normalizarNumero(fila.trial_days) || 30,
-        usuarios_activos: normalizarNumero(fila.usuarios_activos),
-        administradores: normalizarNumero(fila.administradores),
-        vendedores: normalizarNumero(fila.vendedores),
-        depositos: normalizarNumero(fila.depositos),
-        clientes_portal: normalizarNumero(fila.clientes_portal),
-        soporte_activo: Boolean(fila.soporte_activo),
-        busqueda_ean_habilitada: Boolean(fila.busqueda_ean_habilitada),
-        lector_celular_habilitado: Boolean(fila.lector_celular_habilitado),
-        mayorista_habilitado: estadosMayorista.get(String(fila.empresa_id)) ?? false,
-      })));
+      setEmpresas(((empresasResp.data ?? []) as any[]).map((fila) => {
+        const acceso = accesos.get(fila.empresa_id);
+        if (!acceso) throw new Error("Acceso sin verificar");
+        return {
+          empresa_id: String(fila.empresa_id),
+          nombre: String(fila.nombre ?? "Empresa"),
+          razon_social: typeof fila.razon_social === "string" ? fila.razon_social : null,
+          cuit: typeof fila.cuit === "string" ? fila.cuit : null,
+          activa: !acceso.motivo,
+          motivo: acceso.motivo || (acceso.titular && 'Titular: ' + acceso.titular),
+          vence: acceso.vence,
+          vencida: acceso.vencida,
+          created_at: String(fila.created_at ?? ""),
+          owner_email: typeof fila.owner_email === "string" ? fila.owner_email : null,
+          owner_telefono: typeof fila.owner_telefono === "string" ? fila.owner_telefono : null,
+          trial_started_at: String(fila.trial_started_at ?? fila.created_at ?? ""),
+          usuarios_activos: normalizarNumero(fila.usuarios_activos),
+          administradores: normalizarNumero(fila.administradores),
+          vendedores: normalizarNumero(fila.vendedores),
+          depositos: normalizarNumero(fila.depositos),
+          clientes_portal: normalizarNumero(fila.clientes_portal),
+          soporte_activo: Boolean(fila.soporte_activo),
+          busqueda_ean_habilitada: Boolean(fila.busqueda_ean_habilitada),
+          lector_celular_habilitado: Boolean(fila.lector_celular_habilitado),
+          mayorista_habilitado: estadosMayorista.get(String(fila.empresa_id)) ?? false,
+        };
+      }));
     } catch (e) {
       console.error(e);
+      setEmpresas([]);
       setMayoristaDisponible(false);
       setMayoristaError("No se pudo verificar la disponibilidad de Mayorista; el módulo queda desactivado.");
       setError("No pudimos cargar la Matriz. Revisá el despliegue de Supabase y volvé a intentar.");
@@ -131,9 +145,8 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
     return empresas.filter((empresa) => {
       const coincideTexto = !q || [empresa.nombre, empresa.razon_social, empresa.cuit, empresa.owner_email, empresa.owner_telefono].filter(Boolean).some((valor) => String(valor).toLowerCase().includes(q));
       const inicio = new Date(empresa.trial_started_at || empresa.created_at);
-      const vence = new Date(inicio.getTime() + empresa.trial_days * 86400000);
       const inicioIso = Number.isFinite(inicio.getTime()) ? inicio.toISOString().slice(0,10) : "";
-      const venceIso = Number.isFinite(vence.getTime()) ? vence.toISOString().slice(0,10) : "";
+      const venceIso = empresa.vence;
       return coincideTexto && (!fechaInicio || inicioIso === fechaInicio) && (!fechaVencimiento || venceIso === fechaVencimiento);
     });
   }, [empresas, busqueda, fechaInicio, fechaVencimiento]);
@@ -183,6 +196,24 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
     } catch (e) {
       console.error(e);
       setError("No se pudo copiar automáticamente la evidencia; podés seleccionarla manualmente.");
+    }
+  }
+
+  async function guardarFecha(empresa: EmpresaMatriz, fecha: string) {
+    setWorkingId(empresa.empresa_id);
+    setMensaje("");
+    setError("");
+    try {
+      const { error } = await supabase.rpc("matriz_vencimiento_sigo", {
+        p_empresa_id: empresa.empresa_id, p_fecha: fecha,
+      });
+      if (error) throw error;
+      setMensaje(empresa.nombre + " · Vencimiento actualizado");
+      await cargar();
+    } catch {
+      setError("No se pudo guardar el vencimiento. Actualizá la Matriz y verificá la fecha.");
+    } finally {
+      setWorkingId(null);
     }
   }
 
@@ -418,7 +449,8 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
                     <div>
                       <div className="sigo-matriz-title-row">
                         <h4>{empresa.nombre}</h4>
-                        <span className={empresa.activa ? "sigo-status active" : "sigo-status suspended"}>{empresa.activa ? "Activa" : "Suspendida"}</span>
+                        <span className={empresa.activa ? "sigo-status active" : "sigo-status suspended"}>{empresa.activa ? (empresa.motivo ? "Titular bloqueado" : "Activa") : "Suspendida"}</span>
+                        {empresa.motivo && <strong>{empresa.motivo}</strong>}
                         {empresa.soporte_activo ? <span className="sigo-status support">Soporte abierto</span> : null}
                       </div>
                       <p>{empresa.razon_social || empresa.owner_email || "Sin razón social informada"}</p>
@@ -428,16 +460,20 @@ export default function MatrizAdmin({ onOpenEmpresa }: Props) {
 
                   {(() => {
                     const inicio = new Date(empresa.trial_started_at || empresa.created_at);
-                    const vence = new Date(inicio.getTime() + empresa.trial_days * 86400000);
-                    const dias = Math.ceil((vence.getTime() - Date.now()) / 86400000);
-                    const vencida = dias <= 0;
-                    const porVencer = !vencida && dias <= 10;
                     const tel = telefonoWhatsApp(empresa.owner_telefono);
                     return <div className="sigo-matriz-commercial">
                       <span>Alta <strong>{fechaCorta(new Date(empresa.created_at))}</strong></span>
                       <span>Prueba <strong>{fechaCorta(inicio)}</strong></span>
-                      <span>Vence <strong>{fechaCorta(vence)}</strong></span>
-                      <span className={vencida ? "trial-expired" : porVencer ? "trial-warning" : "trial-ok"}><strong>{vencida ? "PRUEBA VENCIDA" : `${dias} días`}</strong></span>
+                      <form onSubmit={event => {
+                        event.preventDefault();
+                        void guardarFecha(empresa, String(new FormData(event.currentTarget).get("fecha")));
+                      }}>
+                        <label>Vence <input type="date" name="fecha" required defaultValue={empresa.vence ?? ""} /></label>
+                        <button type="submit" className="admin-button" disabled={workingId !== null}>Guardar fecha</button>
+                      </form>
+                      <strong className={empresa.vencida ? "trial-expired" : "trial-ok"}>
+                        {empresa.vencida ? "Vencida · solo aviso" : empresa.vence ? "Vigente" : "Sin vencimiento"}
+                      </strong>
                       {tel ? <a className="sigo-matriz-whatsapp" href={`https://wa.me/${tel}?text=${encodeURIComponent("Hola, te contacto desde SIGO Gestión por tu suscripción.")}`} target="_blank" rel="noreferrer" title={empresa.owner_telefono ?? "WhatsApp"} aria-label={`WhatsApp de ${empresa.nombre}`}><img src="/whatsapp.svg" alt="" /></a> : <span className="sigo-no-phone">Sin teléfono</span>}
                     </div>;
                   })()}

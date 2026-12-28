@@ -41,6 +41,7 @@ type EmptyTenantMode = "checking" | "member" | "owner";
 export default function SigoRoot() {
   const [empresaActiva, setEmpresaActiva] = useState<EmpresaOperativa | null>(null);
   const [tenantReady, setTenantReady] = useState(false);
+  const [motivoBloqueo, setMotivoBloqueo] = useState("");
   const [tenantState, setTenantState] = useState<TenantState>("loading");
   const [tenantRetryKey, setTenantRetryKey] = useState(0);
   const [workspace, setWorkspace] = useState<SigoWorkspace>("operacion");
@@ -322,7 +323,7 @@ export default function SigoRoot() {
         {matrixMode && isSuperadmin ? (
           <button className="admin-button sigo-return-company" type="button" onClick={() => setMatrixMode(false)} disabled={!empresaActiva}>Volver a empresa</button>
         ) : (
-          <TenantSwitcher key={tenantRetryKey} value={empresaActiva?.empresa_id ?? null} onChange={handleEmpresaChange} onStateChange={setTenantState} />
+          <TenantSwitcher onBlocked={setMotivoBloqueo} key={tenantRetryKey} value={empresaActiva?.empresa_id ?? null} onChange={handleEmpresaChange} onStateChange={setTenantState} />
         )}
       </div>
 
@@ -337,7 +338,7 @@ export default function SigoRoot() {
         </main>
       ) : tenantState === "blocked" && !matrixMode ? (
         <main className="sigo-recovery">
-          <div className="sigo-recovery-head"><h1>Acceso a la empresa no disponible</h1><p>Contactá a la administración de SIGO para revisar el estado de tu acceso.</p></div>
+          <div className="sigo-recovery-head"><h1>Acceso a la empresa no disponible</h1><p role="alert">{motivoBloqueo}</p><p>Contactá a la administración de SIGO para revisar el estado de tu acceso.</p></div>
           <div className="sigo-recovery-actions">
             <button className="primary-button" type="button" onClick={() => setTenantRetryKey((value) => value + 1)}>Actualizar acceso</button>
             <button className="sigo-recovery-secondary" type="button" onClick={() => void cambiarUsuario()}>Volver al ingreso</button>

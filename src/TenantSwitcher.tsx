@@ -34,10 +34,11 @@ type Props = {
   value?: string | null;
   onChange: (empresa: EmpresaOperativa | null) => void;
   onStateChange?: (state: TenantState) => void;
+  onBlocked?: (reason: string) => void;
   disabled?: boolean;
 };
 
-export default function TenantSwitcher({ value, onChange, onStateChange, disabled = false }: Props) {
+export default function TenantSwitcher({ value, onChange, onStateChange, onBlocked, disabled = false }: Props) {
   const [empresas, setEmpresas] = useState<EmpresaOperativa[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -78,12 +79,16 @@ export default function TenantSwitcher({ value, onChange, onStateChange, disable
       if (requestRef.current !== requestId) return;
 
       if (disponibles.length === 0) {
-        const tieneMembresias = await tieneMembresiasSigo(currentUserId);
+        const { data, error } = await supabase.rpc("sigo_mis_bloqueos");
+        if (error) throw error;
+        const motivo = (data ?? []).map((fila: { motivo: string }) => fila.motivo).join(" · ");
+        const tieneMembresias = motivo || await tieneMembresiasSigo(currentUserId);
         if (requestRef.current !== requestId) return;
         if (tieneMembresias) {
           contextoRef.current = { userId: currentUserId, empresa: null };
           setEmpresas([]);
           onChange(null);
+          onBlocked?.(motivo || "No hay membresías habilitadas.");
           onStateChange?.("blocked");
           return;
         }
@@ -139,7 +144,7 @@ export default function TenantSwitcher({ value, onChange, onStateChange, disable
     } finally {
       if (requestRef.current === requestId) setLoading(false);
     }
-  }, [onChange, onStateChange, value]);
+  }, [onChange, onStateChange, onBlocked, value]);
 
   useEffect(() => {
     void load();
@@ -153,7 +158,11 @@ export default function TenantSwitcher({ value, onChange, onStateChange, disable
       if (document.visibilityState === "visible") void load();
     };
     document.addEventListener("visibilitychange", refrescarAlVolver);
-    return () => document.removeEventListener("visibilitychange", refrescarAlVolver);
+    const timer = window.setInterval(refrescarAlVolver, 60_000);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refrescarAlVolver);
+    };
   }, [load]);
 
   const selected = useMemo(() => {
