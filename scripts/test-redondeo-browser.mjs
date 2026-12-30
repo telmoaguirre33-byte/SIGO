@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 function setup() {
   const rows = Array.from({length:16641}, (_,i) => ({
     empresa_id:'qa', id:String(i), nombre:'Artículo '+i, categoria:i%2?'A':'B',
-    marca:'Marca', proveedor:'Proveedor', precio_venta:i<16390?105.01:100
+    marca:i>=16603?'Pinturas QA':'Marca', proveedor:'Proveedor', precio_venta:i<16390?105.01:6500
   }));
   window.calls = [];
   window.rpc = async (name,args) => {
@@ -53,7 +53,7 @@ const bundle = await build({
 });
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
-  for (const mobile of [false,true]) {
+  for (const filtered of [false,true]) for (const mobile of [false,true]) {
     const device=mobile?'celular':'pc';
     const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1366,height:900},isMobile:mobile,hasTouch:mobile});
     await page.route('**/*',route=>route.abort());
@@ -65,6 +65,14 @@ try {
     const button=page.locator('.form-actions .primary-button').first();
     await page.getByText('Elegí el redondeo',{exact:true}).waitFor();
     assert(await button.isDisabled());
+    await page.selectOption('#precio-marca','Pinturas QA');
+    await page.selectOption('#precio-redondeo','500');
+    await page.getByText(/38 ya redondeados/).waitFor();
+    await page.getByText(/filtrados ya son múltiplos de .*500/).waitFor();
+    assert(await button.isDisabled());
+    assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+    if(process.env.EVIDENCIA) await page.screenshot({animations:'disabled',path:process.env.EVIDENCIA+'/'+device+'-marca.png'});
+    await page.selectOption('#precio-marca','');
     await page.selectOption('#precio-redondeo','100');
     await page.selectOption('#precio-categoria','A');
     assert.match(await button.innerText(),/8195/);
@@ -73,7 +81,8 @@ try {
     await page.selectOption('#precio-alcance','todos');
     assert.match(await button.innerText(),/16390/);
     await page.fill('#precio-buscar','');
-    await page.selectOption('#precio-categoria','');
+    if (filtered) await page.selectOption('#precio-alcance','filtrados');
+    else await page.selectOption('#precio-categoria','');
     const activate=()=>mobile?button.tap():button.click();
     page.once('dialog',d=>d.dismiss());
     await activate();
@@ -86,6 +95,17 @@ try {
     if(process.env.EVIDENCIA) await page.screenshot({animations:'disabled',path:process.env.EVIDENCIA+'/'+device+'.png'});
     page.once('dialog',d=>d.accept());
     await activate();
+    if (filtered) {
+      await page.getByText(/Redondeo guardado: 8195/).waitFor();
+      await page.getByText(/8320 ya redondeados/).waitFor();
+      assert(await button.isDisabled());
+      assert.deepEqual(await page.evaluate(()=>window.calls),[['qa',100,8320]]);
+      await page.selectOption('#precio-categoria','B');
+      assert.match(await button.innerText(),/8195/);
+      console.log(device,'OK: 8320 filtrados, 8195 cambios, 8321 excluidos');
+      await page.close();
+      continue;
+    }
     await page.getByText(/Redondeo guardado: 16390/).waitFor();
     await page.getByText(/16641 ya redondeados/).waitFor();
     assert(await button.isDisabled());
