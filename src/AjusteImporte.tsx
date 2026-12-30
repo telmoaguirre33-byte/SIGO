@@ -31,6 +31,10 @@ export default function AjusteImporte({ empresaId, productos, todos, ocupado, se
     return () => { vigente = false; };
   }, [empresaId, ocupado]);
 
+  useEffect(() => {
+    setPagina(0);
+  }, [productos, todos]);
+
   const centavos = /^\d{1,10}([.,]\d{1,2})?$/.test(valor.trim())
     ? signo * Math.round(Number(valor.replace(",", ".")) * 100) : 0;
   const filas = productos.filter(p => p.categoria?.trim().toUpperCase() !== "NO_VENDIBLE").map(p => {
@@ -41,7 +45,7 @@ export default function AjusteImporte({ empresaId, productos, todos, ocupado, se
   const cantidad = filas.length;
   const actual = Math.min(pagina, Math.max(0, Math.ceil(cantidad / 25) - 1));
   const problema = !cantidad ? "No hay productos vendibles en la selección."
-    : cantidad > 10000 ? "El máximo por lote es 10.000 productos. Acotá los filtros."
+    : cantidad > 50000 ? "El máximo por lote es 50.000 productos. Acotá los filtros."
     : !centavos ? "Ingresá un importe mayor a cero con hasta dos decimales."
     : filas.some(f => !Number.isSafeInteger(f.nuevo) || f.anterior == null || f.anterior < 0 || f.nuevo < 0)
       ? "Hay precios inválidos o negativos. Corregí el importe o la selección." : "";

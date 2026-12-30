@@ -5,7 +5,7 @@ import type { ProductoSigo } from "./productos";
 import { descargarProductosExcel } from "./excelProductos";
 import { calcularPrecioConMargen, redondearPrecioVenta } from "./redondeoPrecios";
 
-const MAX_REDONDEO = 25000;
+const MAX_REDONDEO = 50000;
 
 type Props = {
   empresaId: string;
@@ -47,6 +47,7 @@ function textoError(error: unknown) {
 
 export default function ListaPreciosManager({ empresaId, productos, puedeEditar, onUpdated }: Props) {
   const [busqueda, setBusqueda] = useState("");
+  const [soloNombre, setSoloNombre] = useState(false);
   const [paginaLista, setPaginaLista] = useState(0);
   const [categoria, setCategoria] = useState("");
   const [marca, setMarca] = useState("");
@@ -72,25 +73,41 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   const categorias = useMemo(() => Array.from(new Set(productos.map((p) => p.categoria).filter((v): v is string => Boolean(v)))).sort(), [productos]);
   const marcas = useMemo(() => Array.from(new Set(productos.map((p) => p.marca).filter((v): v is string => Boolean(v)))).sort(), [productos]);
   const proveedores = useMemo(() => Array.from(new Set(productos.map((p) => p.proveedor).filter((v): v is string => Boolean(v)))).sort(), [productos]);
+  function cambiarAlcance(valor: Alcance) {
+    setAlcance(valor);
+    setPaginaLista(0);
+    setMensaje("");
+    setError("");
+  }
+
+  // An explicit "todos" belongs only to the current filter combination.
+  function cambiarFiltro(actualizar: (valor: string) => void, valor: string) {
+    actualizar(valor);
+    cambiarAlcance("filtrados");
+  }
+
   const filtrados = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
+    const normalizar = (texto: string) => texto.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u0301\u0308]/g, "");
+    const q = normalizar(busqueda);
     return productos.filter((p) => {
       if (categoria && p.categoria !== categoria) return false;
       if (marca && p.marca !== marca) return false;
       if (proveedor && p.proveedor !== proveedor) return false;
-      return !q || [p.nombre, p.codigo_interno, p.codigo_barras, p.categoria, p.marca, p.proveedor].filter(Boolean).join(" ").toLowerCase().includes(q);
+      if (!q || normalizar(p.nombre).includes(q)) return true;
+      return !soloNombre && [p.codigo_interno, p.codigo_barras, p.categoria, p.marca, p.proveedor]
+        .some(valor => valor != null && normalizar(String(valor)).includes(q));
     });
-  }, [productos, busqueda, categoria, marca, proveedor]);
+  }, [productos, busqueda, soloNombre, categoria, marca, proveedor]);
   const objetivos = alcance === "todos" ? productos : filtrados;
   const margenNumero = margen.trim() ? Number(margen) : NaN;
   const redondeoNumero = Number(redondeo);
-  const calculados = objetivos.map((p) => {
+  const calculados = useMemo(() => objetivos.map((p) => {
     const costo = costoBase(p, base);
     const precio = soloRedondeo
       ? redondearPrecioVenta(Number(p.precio_venta), redondeoNumero)
       : precioConMargen(costo, margenNumero, redondeoNumero);
     return { producto: p, costo, precio };
-  });
+  }), [objetivos, base, soloRedondeo, redondeoNumero, margenNumero]);
   const filasPorPagina = 25;
   const totalPaginas = Math.max(1, Math.ceil(calculados.length / filasPorPagina));
   const paginaActual = Math.min(paginaLista, totalPaginas - 1);
@@ -104,7 +121,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   const exceso = objetivos.length > MAX_REDONDEO;
   const resumen = !productos.length ? "No hay productos activos y vendibles."
     : !objetivos.length ? "Ningún producto coincide con los filtros."
-    : exceso ? "Filtrá la lista y elegí Productos filtrados. El máximo es de 25.000 productos por operación."
+    : exceso ? "Filtrá la lista y elegí Productos filtrados. El máximo es de 50.000 productos por operación."
     : sinPaso ? "Elegí un múltiplo para calcular cuántos precios cambiarán."
     : `${objetivos.length} productos · ${cambios} a redondear · ${objetivos.length - cambios - omitidos} ya redondeados · ${omitidos} sin precio válido`;
 
@@ -168,6 +185,9 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
       setMensaje(resultado.actualizados === 1 ? "Margen individual actualizado." : "El producto no se modificó porque no tiene un costo válido.");
     } catch (err) { setError(textoError(err)); } finally { setAplicando(false); }
   }
+  const opcionesIndividuales = useMemo(() => operacion === "margen" && puedeRecalcularMargen
+    ? productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.codigo_interno ? ` · ${p.codigo_interno}` : ""}</option>)
+    : null, [operacion, puedeRecalcularMargen, productos]);
   const individual = productos.find((p) => p.id === productoIndividual) ?? null;
   const costoIndividual = individual ? costoBase(individual, base) : 0;
   const precioIndividual = individual && margenIndividual.trim()
@@ -178,7 +198,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   if (!puedeEditar) {
     return <div className="panel" aria-label="Lista de precios de venta en modo consulta">
       <div className="page-header"><div><h3>Lista de precios</h3><p>Consulta de productos y precios de venta. Tu perfil no puede modificar precios ni márgenes.</p></div></div>
-      <div className="form-group"><label htmlFor="precio-buscar-consulta">Buscar producto</label><input id="precio-buscar-consulta" type="search" autoComplete="off" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Producto, código o marca" /></div>
+      <div className="form-group"><label htmlFor="precio-buscar-consulta">Buscar producto</label><input id="precio-buscar-consulta" type="search" autoComplete="off" value={busqueda} onChange={(e) => cambiarFiltro(setBusqueda, e.target.value)} placeholder="Producto, código o marca" /></div>
       <div className="table-wrapper sigo-price-list-compact" style={{ marginTop: 16 }}><table className="products-table"><thead><tr><th>Producto</th><th>Código</th>{costosDisponibles && <th>Precio compra</th>}<th>Precio venta</th></tr></thead><tbody>{filasLista.map(({ producto: p }) => { const costo = precioCompra(p); return <tr key={p.id}><td><strong>{p.nombre}</strong><small>{p.marca || p.categoria || ""}</small></td><td><strong>{p.codigo_interno || "—"}</strong><small>{p.codigo_barras ? `EAN ${p.codigo_barras}` : ""}</small></td>{costosDisponibles && <td>{costo > 0 ? dinero(costo) : "Sin costo"}</td>}<td><strong>{dinero(p.precio_venta)}</strong></td></tr>; })}</tbody></table>{filtrados.length === 0 && <div className="table-empty">No hay productos que coincidan con la búsqueda.</div>}</div>
       <div className="sigo-price-pagination"><span>Mostrando {primeraFila}–{ultimaFila} de {calculados.length.toLocaleString("es-AR")} productos</span><div><button type="button" className="admin-button" disabled={paginaActual === 0} onClick={() => setPaginaLista(Math.max(0, paginaActual - 1))}>← Anterior</button><span>Página {paginaActual + 1} de {totalPaginas}</span><button type="button" className="admin-button" disabled={paginaActual >= totalPaginas - 1} onClick={() => setPaginaLista(Math.min(totalPaginas - 1, paginaActual + 1))}>Siguiente →</button></div></div>
       <p className="barcode-help">Modo consulta · {filtrados.length.toLocaleString("es-AR")} productos.</p>
@@ -189,16 +209,24 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
     <div className="sigo-price-rounding-title"><strong>Redondeo y actualización de precios</strong><span>Revisá la vista previa antes de confirmar.</span></div>
     <fieldset disabled={aplicando} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="form-grid">
-        <div className="form-group form-span-2"><label htmlFor="precio-buscar">Buscar dentro de la lista</label><input id="precio-buscar" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Producto, código, marca o proveedor" /></div>
-        <div className="form-group"><label htmlFor="precio-categoria">Rubro / categoría</label><select id="precio-categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}><option value="">Todas</option>{categorias.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="precio-marca">Marca</label><select id="precio-marca" value={marca} onChange={(e) => setMarca(e.target.value)}><option value="">Todas</option>{marcas.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="precio-proveedor">Proveedor</label><select id="precio-proveedor" value={proveedor} onChange={(e) => setProveedor(e.target.value)}><option value="">Todos</option>{proveedores.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+        <div className="form-group form-span-2"><label htmlFor="precio-buscar">Buscar dentro de la lista</label><input id="precio-buscar" type="search" value={busqueda} onChange={(e) => cambiarFiltro(setBusqueda, e.target.value)} placeholder={soloNombre ? "Nombre del producto" : "Producto, código, marca o proveedor"} />
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <input type="checkbox" id="precio-solo-nombre" style={{ width: "auto" }} checked={soloNombre}
+              onChange={e => { setSoloNombre(e.target.checked); cambiarAlcance("filtrados"); }} />
+            Buscar solo por nombre
+          </label>
+        </div>
+        <div className="form-group"><label htmlFor="precio-categoria">Rubro / categoría</label><select id="precio-categoria" value={categoria} onChange={(e) => cambiarFiltro(setCategoria, e.target.value)}><option value="">Todas</option>{categorias.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+        <div className="form-group"><label htmlFor="precio-marca">Marca</label><select id="precio-marca" value={marca} onChange={(e) => cambiarFiltro(setMarca, e.target.value)}><option value="">Todas</option>{marcas.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+        <div className="form-group"><label htmlFor="precio-proveedor">Proveedor</label><select id="precio-proveedor" value={proveedor} onChange={(e) => cambiarFiltro(setProveedor, e.target.value)}><option value="">Todos</option>{proveedores.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
         <div className="form-group"><label htmlFor="precio-operacion">Qué querés hacer</label><select id="precio-operacion" value={operacion} onChange={(e) => { setOperacion(e.target.value as Operacion); setMensaje(""); setError(""); }}><option value="redondeo">Solo redondear el precio de venta actual</option><option value="importe">Sumar o restar un importe fijo en pesos</option><option value="margen" disabled={!puedeRecalcularMargen}>Recalcular con margen sobre el costo</option></select></div>
         {operacion === "margen" && <><div className="form-group"><label htmlFor="precio-margen">Margen / recargo %</label><input id="precio-margen" type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={margen} onChange={(e) => setMargen(e.target.value)} /></div><div className="form-group"><label htmlFor="precio-base">Base de cálculo</label><select id="precio-base" value={base} onChange={(e) => setBase(e.target.value as BaseCosto)}><option value="actual">Costo actual</option><option value="ultima_compra">Costo de última compra</option></select></div></>}
         {operacion !== "importe" && <div className="form-group"><label htmlFor="precio-redondeo">Redondear hacia arriba</label><select id="precio-redondeo" value={redondeo} onChange={(e) => { setRedondeo(e.target.value); setMensaje(""); setError(""); }}>{soloRedondeo ? <option value="" disabled>Elegí un múltiplo…</option> : <option value="0">Sin redondeo</option>}<option value="1">$ 1</option><option value="10">$ 10</option><option value="50">$ 50</option><option value="100">$ 100</option><option value="500">$ 500</option></select></div>}
-        <div className="form-group"><label htmlFor="precio-alcance">Aplicar a</label><select id="precio-alcance" value={alcance} onChange={(e) => setAlcance(e.target.value as Alcance)}><option value="filtrados">{filtrados.length === 1 ? "1 producto filtrado" : `Productos filtrados (${filtrados.length})`}</option><option value="todos">Todos los productos ({productos.length})</option></select></div>
+        <div className="form-group"><label htmlFor="precio-alcance">Aplicar a</label><select id="precio-alcance" value={alcance} onChange={(e) => cambiarAlcance(e.target.value as Alcance)}><option value="filtrados">{filtrados.length === 1 ? "1 producto filtrado" : `Productos filtrados (${filtrados.length})`}</option><option value="todos">Todos los productos ({productos.length})</option></select></div>
       </div>
     </fieldset>
+    {alcance === "todos" && filtrados.length < productos.length &&
+      <p className="form-error" role="alert">Elegiste todos los productos. También se incluirán los que quedan fuera de los filtros.</p>}
     {operacion === "importe" ? (
       <AjusteImporte key={empresaId} empresaId={empresaId} productos={objetivos}
         todos={alcance === "todos"} ocupado={aplicando} setOcupado={setAplicando}
@@ -209,8 +237,6 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
     {soloRedondeo && <p aria-live="polite"><strong>{resumen}</strong></p>}
     {soloRedondeo && !sinPaso && !exceso && objetivos.length > 0 && cambios === 0 && omitidos === 0 &&
       <p role="status">Todos los precios {alcance === "filtrados" ? "filtrados" : "de la lista"} ya son múltiplos de {dinero(redondeoNumero)}. El redondeo conserva los múltiplos exactos.</p>}
-    {soloRedondeo && alcance === "todos" && filtrados.length < productos.length &&
-      <p className="form-error" role="alert">Elegiste todos los productos. También se incluirán los que quedan fuera de los filtros.</p>}
     <div className="form-actions"><button className="primary-button" type="button" disabled={aplicando || objetivos.length === 0 || (soloRedondeo ? exceso || redondeoNumero <= 0 || cambios === 0 : !puedeRecalcularMargen || !Number.isFinite(margenNumero) || margenNumero < 0 || margenNumero > 10000 || omitidos === objetivos.length)} onClick={() => void aplicarMasivo()}>{aplicando ? "Aplicando…" : soloRedondeo ? exceso ? "Reducí la selección" : sinPaso ? "Elegí el redondeo" : !cambios ? "Sin precios para cambiar" : `Aplicar redondeo (${cambios} precios)` : `Aplicar ${margenNumero || 0}% masivamente`}</button></div>
     {mensaje && <p role="status"><strong>{mensaje}</strong></p>}{error && <p className="form-error" role="alert">{error}</p>}
     <div className="table-wrapper sigo-price-list-compact" style={{ marginTop: 10 }}><table className="products-table"><thead><tr><th>Producto</th><th>Código</th><th>Precio compra</th><th>Precio venta</th><th className="sigo-price-extra-column">Nuevo precio</th><th className="sigo-price-extra-column">{soloRedondeo ? "Estado" : "Recargo aplicado"}</th></tr></thead><tbody>{filasLista.map(({ producto, precio }) => { const costo = precioCompra(producto); return <tr key={producto.id}><td><strong>{producto.nombre}</strong><small>{producto.marca || producto.categoria || ""}</small></td><td><strong>{producto.codigo_interno || "—"}</strong><small>{producto.codigo_barras ? `EAN ${producto.codigo_barras}` : ""}</small></td><td>{costosDisponibles ? costo > 0 ? dinero(costo) : "Sin costo" : "No disponible"}</td><td><strong>{dinero(producto.precio_venta)}</strong>{soloRedondeo && !sinPaso && precio != null && precio !== Number(producto.precio_venta) && <small className="precio-nuevo-movil">→ {dinero(precio)}</small>}</td><td className="sigo-price-extra-column">{sinPaso ? "—" : precio == null ? "No se modifica" : dinero(precio)}</td><td className="sigo-price-extra-column">{sinPaso ? "—" : soloRedondeo ? precio == null ? "Sin precio válido" : precio === Number(producto.precio_venta) ? "Sin cambios" : "A redondear" : Number.isFinite(margenNumero) ? `${margenNumero}%` : "-"}</td></tr>; })}</tbody></table></div>
@@ -219,7 +245,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
     </>}
     {operacion === "margen" && puedeRecalcularMargen && <>
       <hr style={{ margin: "22px 0" }} /><div className="page-header"><div><h3>Excepción individual</h3><p>Después del ajuste general, corregí solamente los productos que necesiten otro margen.</p></div></div>
-      <div className="form-grid"><div className="form-group form-span-2"><label htmlFor="precio-individual-producto">Producto</label><select id="precio-individual-producto" disabled={aplicando} value={productoIndividual} onChange={(e) => { const id = e.target.value; setProductoIndividual(id); const seleccionado = productos.find((p) => p.id === id); setMargenIndividual(seleccionado?.margen_porcentaje == null ? "" : String(seleccionado.margen_porcentaje)); }}><option value="">Seleccionar…</option>{productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.codigo_interno ? ` · ${p.codigo_interno}` : ""}</option>)}</select></div><div className="form-group"><label htmlFor="precio-individual-margen">Margen %</label><input id="precio-individual-margen" disabled={aplicando} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={margenIndividual} onChange={(e) => setMargenIndividual(e.target.value)} /></div><div className="form-group"><label>Precio resultante</label><div className="admin-button" style={{ cursor: "default", textAlign: "left" }}>{precioIndividual == null ? "-" : dinero(precioIndividual)}</div></div></div>
+      <div className="form-grid"><div className="form-group form-span-2"><label htmlFor="precio-individual-producto">Producto</label><select id="precio-individual-producto" disabled={aplicando} value={productoIndividual} onChange={(e) => { const id = e.target.value; setProductoIndividual(id); const seleccionado = productos.find((p) => p.id === id); setMargenIndividual(seleccionado?.margen_porcentaje == null ? "" : String(seleccionado.margen_porcentaje)); }}><option value="">Seleccionar…</option>{opcionesIndividuales}</select></div><div className="form-group"><label htmlFor="precio-individual-margen">Margen %</label><input id="precio-individual-margen" disabled={aplicando} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={margenIndividual} onChange={(e) => setMargenIndividual(e.target.value)} /></div><div className="form-group"><label>Precio resultante</label><div className="admin-button" style={{ cursor: "default", textAlign: "left" }}>{precioIndividual == null ? "-" : dinero(precioIndividual)}</div></div></div>
       <div className="form-actions"><button className="admin-button" type="button" disabled={aplicando || !productoIndividual || precioIndividual == null} onClick={() => void aplicarIndividual()}>Aplicar excepción</button></div>
     </>}
   </div>;
