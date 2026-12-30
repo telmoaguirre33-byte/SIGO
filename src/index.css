@@ -1245,8 +1245,9 @@ main:has(> .productos-oferta){
 
  
 /* Lista de precios: mantener código, compra y venta visibles en celular. */
+@media(min-width:641px){.sigo-price-list-compact .precio-nuevo-movil{display:none!important}}
 @media(max-width:640px){
-  .sigo-price-list-compact .products-table{width:100%!important;table-layout:fixed!important}
+  .sigo-price-list-compact .products-table{min-width:0!important;width:100%!important;table-layout:fixed!important}
   .sigo-price-list-compact .products-table th,.sigo-price-list-compact .products-table td{padding:6px 5px!important;white-space:normal!important;overflow-wrap:anywhere!important;font-size:10px!important}
   .sigo-price-list-compact .products-table th:nth-child(1),.sigo-price-list-compact .products-table td:nth-child(1){width:40%!important}
   .sigo-price-list-compact .products-table th:nth-child(2),.sigo-price-list-compact .products-table td:nth-child(2){width:20%!important}

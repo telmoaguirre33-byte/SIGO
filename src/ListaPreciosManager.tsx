@@ -5,6 +5,8 @@ import type { ProductoSigo } from "./productos";
 import { descargarProductosExcel } from "./excelProductos";
 import { calcularPrecioConMargen, redondearPrecioVenta } from "./redondeoPrecios";
 
+const MAX_REDONDEO = 25000;
+
 type Props = {
   empresaId: string;
   productos: ProductoSigo[];
@@ -52,7 +54,8 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   const [operacion, setOperacion] = useState<Operacion>("redondeo");
   const [margen, setMargen] = useState("30");
   const [base, setBase] = useState<BaseCosto>("actual");
-  const [redondeo, setRedondeo] = useState("0");
+  const [pasoVenta, setPasoVenta] = useState("");
+  const [pasoMargen, setPasoMargen] = useState("0");
   const [alcance, setAlcance] = useState<Alcance>("filtrados");
   const [aplicando, setAplicando] = useState(false);
   const [mensaje, setMensaje] = useState("");
@@ -65,6 +68,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   const margenesDisponibles = productos.some((p) => p.margen_porcentaje != null || p.margen_ganancia != null);
   const puedeRecalcularMargen = puedeEditar && costosDisponibles && margenesDisponibles;
   const soloRedondeo = operacion === "redondeo";
+  const [redondeo, setRedondeo] = soloRedondeo ? [pasoVenta, setPasoVenta] : [pasoMargen, setPasoMargen];
   const categorias = useMemo(() => Array.from(new Set(productos.map((p) => p.categoria).filter((v): v is string => Boolean(v)))).sort(), [productos]);
   const marcas = useMemo(() => Array.from(new Set(productos.map((p) => p.marca).filter((v): v is string => Boolean(v)))).sort(), [productos]);
   const proveedores = useMemo(() => Array.from(new Set(productos.map((p) => p.proveedor).filter((v): v is string => Boolean(v)))).sort(), [productos]);
@@ -96,6 +100,14 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
   const omitidos = calculados.filter((p) => p.precio == null).length;
   const cambios = calculados.filter((p) => p.precio != null && p.precio !== Number(p.producto.precio_venta)).length;
 
+  const sinPaso = soloRedondeo && !redondeo;
+  const exceso = objetivos.length > MAX_REDONDEO;
+  const resumen = !productos.length ? "No hay productos activos y vendibles."
+    : !objetivos.length ? "Ningún producto coincide con los filtros."
+    : exceso ? "Filtrá la lista y elegí Productos filtrados. El máximo es de 25.000 productos por operación."
+    : sinPaso ? "Elegí un múltiplo para calcular cuántos precios cambiarán."
+    : `${objetivos.length} productos · ${cambios} a redondear · ${objetivos.length - cambios - omitidos} ya redondeados · ${omitidos} sin precio válido`;
+
   async function aplicarMargen(ids: string[], margenAplicar: number) {
     if (!puedeRecalcularMargen) throw new Error("FORBIDDEN");
     if (!Number.isFinite(margenAplicar) || margenAplicar < 0 || margenAplicar > 10000) throw new Error("MARGIN_INVALID");
@@ -111,6 +123,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
     setMensaje(""); setError("");
     if (!puedeEditar || (!soloRedondeo && !puedeRecalcularMargen)) { setError("Tu perfil no puede realizar este ajuste."); return; }
     if (objetivos.length === 0) { setError("No hay productos dentro del alcance seleccionado."); return; }
+    if (soloRedondeo && exceso) { setError(resumen); return; }
     if (soloRedondeo && redondeoNumero <= 0) { setError("Seleccioná a cuánto querés redondear los precios."); return; }
     if (!soloRedondeo && (!Number.isFinite(margenNumero) || margenNumero < 0 || margenNumero > 10000)) { setError("Ingresá un margen válido entre 0% y 10000%."); return; }
     if (soloRedondeo && cambios === 0) { setMensaje("No hay precios para cambiar: ya están redondeados o no tienen un precio de venta válido."); return; }
@@ -182,7 +195,7 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
         <div className="form-group"><label htmlFor="precio-proveedor">Proveedor</label><select id="precio-proveedor" value={proveedor} onChange={(e) => setProveedor(e.target.value)}><option value="">Todos</option>{proveedores.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
         <div className="form-group"><label htmlFor="precio-operacion">Qué querés hacer</label><select id="precio-operacion" value={operacion} onChange={(e) => { setOperacion(e.target.value as Operacion); setMensaje(""); setError(""); }}><option value="redondeo">Solo redondear el precio de venta actual</option><option value="importe">Sumar o restar un importe fijo en pesos</option><option value="margen" disabled={!puedeRecalcularMargen}>Recalcular con margen sobre el costo</option></select></div>
         {operacion === "margen" && <><div className="form-group"><label htmlFor="precio-margen">Margen / recargo %</label><input id="precio-margen" type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={margen} onChange={(e) => setMargen(e.target.value)} /></div><div className="form-group"><label htmlFor="precio-base">Base de cálculo</label><select id="precio-base" value={base} onChange={(e) => setBase(e.target.value as BaseCosto)}><option value="actual">Costo actual</option><option value="ultima_compra">Costo de última compra</option></select></div></>}
-        {operacion !== "importe" && <div className="form-group"><label htmlFor="precio-redondeo">Redondear hacia arriba</label><select id="precio-redondeo" value={redondeo} onChange={(e) => { setRedondeo(e.target.value); setMensaje(""); setError(""); }}><option value="0">Sin redondeo</option><option value="1">$ 1</option><option value="10">$ 10</option><option value="50">$ 50</option><option value="100">$ 100</option><option value="500">$ 500</option></select></div>}
+        {operacion !== "importe" && <div className="form-group"><label htmlFor="precio-redondeo">Redondear hacia arriba</label><select id="precio-redondeo" value={redondeo} onChange={(e) => { setRedondeo(e.target.value); setMensaje(""); setError(""); }}>{soloRedondeo ? <option value="" disabled>Elegí un múltiplo…</option> : <option value="0">Sin redondeo</option>}<option value="1">$ 1</option><option value="10">$ 10</option><option value="50">$ 50</option><option value="100">$ 100</option><option value="500">$ 500</option></select></div>}
         <div className="form-group"><label htmlFor="precio-alcance">Aplicar a</label><select id="precio-alcance" value={alcance} onChange={(e) => setAlcance(e.target.value as Alcance)}><option value="filtrados">{filtrados.length === 1 ? "1 producto filtrado" : `Productos filtrados (${filtrados.length})`}</option><option value="todos">Todos los productos ({productos.length})</option></select></div>
       </div>
     </fieldset>
@@ -193,11 +206,12 @@ export default function ListaPreciosManager({ empresaId, productos, puedeEditar,
     ) : <>
     <p className="barcode-help">{soloRedondeo ? "Se usa el precio de venta actual: no se suma otro margen y no hace falta tener costo cargado. Elegir el redondeo solo actualiza la vista previa; para guardarlo, presioná Aplicar redondeo." : "Un recargo de 100% duplica el costo. El redondeo se aplica después del recargo."}</p>
     {!costosDisponibles && productos.length > 0 && <p className="barcode-help">Los costos no están disponibles para este perfil. Podés redondear los precios de venta sin modificar permisos.</p>}
-    <div className="form-actions"><button className="primary-button" type="button" disabled={aplicando || objetivos.length === 0 || (soloRedondeo ? redondeoNumero <= 0 || cambios === 0 : !puedeRecalcularMargen || !Number.isFinite(margenNumero) || margenNumero < 0 || margenNumero > 10000 || omitidos === objetivos.length)} onClick={() => void aplicarMasivo()}>{aplicando ? "Aplicando…" : soloRedondeo ? `Aplicar redondeo (${cambios} precios)` : `Aplicar ${margenNumero || 0}% masivamente`}</button></div>
+    {soloRedondeo && <p aria-live="polite"><strong>{resumen}</strong></p>}
+    <div className="form-actions"><button className="primary-button" type="button" disabled={aplicando || objetivos.length === 0 || (soloRedondeo ? exceso || redondeoNumero <= 0 || cambios === 0 : !puedeRecalcularMargen || !Number.isFinite(margenNumero) || margenNumero < 0 || margenNumero > 10000 || omitidos === objetivos.length)} onClick={() => void aplicarMasivo()}>{aplicando ? "Aplicando…" : soloRedondeo ? exceso ? "Reducí la selección" : sinPaso ? "Elegí el redondeo" : !cambios ? "Sin precios para cambiar" : `Aplicar redondeo (${cambios} precios)` : `Aplicar ${margenNumero || 0}% masivamente`}</button></div>
     {mensaje && <p role="status"><strong>{mensaje}</strong></p>}{error && <p className="form-error" role="alert">{error}</p>}
-    <div className="table-wrapper sigo-price-list-compact" style={{ marginTop: 10 }}><table className="products-table"><thead><tr><th>Producto</th><th>Código</th><th>Precio compra</th><th>Precio venta</th><th className="sigo-price-extra-column">Nuevo precio</th><th className="sigo-price-extra-column">{soloRedondeo ? "Estado" : "Recargo aplicado"}</th></tr></thead><tbody>{filasLista.map(({ producto, precio }) => { const costo = precioCompra(producto); return <tr key={producto.id}><td><strong>{producto.nombre}</strong><small>{producto.marca || producto.categoria || ""}</small></td><td><strong>{producto.codigo_interno || "—"}</strong><small>{producto.codigo_barras ? `EAN ${producto.codigo_barras}` : ""}</small></td><td>{costosDisponibles ? costo > 0 ? dinero(costo) : "Sin costo" : "No disponible"}</td><td><strong>{dinero(producto.precio_venta)}</strong></td><td className="sigo-price-extra-column">{precio == null ? "No se modifica" : dinero(precio)}</td><td className="sigo-price-extra-column">{soloRedondeo ? precio == null ? "Sin precio válido" : precio === Number(producto.precio_venta) ? "Sin cambios" : "A redondear" : Number.isFinite(margenNumero) ? `${margenNumero}%` : "-"}</td></tr>; })}</tbody></table></div>
+    <div className="table-wrapper sigo-price-list-compact" style={{ marginTop: 10 }}><table className="products-table"><thead><tr><th>Producto</th><th>Código</th><th>Precio compra</th><th>Precio venta</th><th className="sigo-price-extra-column">Nuevo precio</th><th className="sigo-price-extra-column">{soloRedondeo ? "Estado" : "Recargo aplicado"}</th></tr></thead><tbody>{filasLista.map(({ producto, precio }) => { const costo = precioCompra(producto); return <tr key={producto.id}><td><strong>{producto.nombre}</strong><small>{producto.marca || producto.categoria || ""}</small></td><td><strong>{producto.codigo_interno || "—"}</strong><small>{producto.codigo_barras ? `EAN ${producto.codigo_barras}` : ""}</small></td><td>{costosDisponibles ? costo > 0 ? dinero(costo) : "Sin costo" : "No disponible"}</td><td><strong>{dinero(producto.precio_venta)}</strong>{soloRedondeo && !sinPaso && precio != null && precio !== Number(producto.precio_venta) && <small className="precio-nuevo-movil">→ {dinero(precio)}</small>}</td><td className="sigo-price-extra-column">{sinPaso ? "—" : precio == null ? "No se modifica" : dinero(precio)}</td><td className="sigo-price-extra-column">{sinPaso ? "—" : soloRedondeo ? precio == null ? "Sin precio válido" : precio === Number(producto.precio_venta) ? "Sin cambios" : "A redondear" : Number.isFinite(margenNumero) ? `${margenNumero}%` : "-"}</td></tr>; })}</tbody></table></div>
     <div className="sigo-price-pagination"><span>Mostrando {primeraFila}–{ultimaFila} de {objetivos.length.toLocaleString("es-AR")} productos</span><div><button type="button" className="admin-button" disabled={paginaActual === 0} onClick={() => setPaginaLista((p) => Math.max(0, p - 1))}>← Anterior</button><span>Página {paginaActual + 1} de {totalPaginas}</span><button type="button" className="admin-button" disabled={paginaActual >= totalPaginas - 1} onClick={() => setPaginaLista((p) => Math.min(totalPaginas - 1, p + 1))}>Siguiente →</button></div></div>
-    <p className="barcode-help">{soloRedondeo ? `${cambios} precios cambiarán` : `${omitidos} productos sin costo válido se omitirán`}</p>
+    {!soloRedondeo && <p className="barcode-help">{omitidos} productos sin costo válido se omitirán</p>}
     </>}
     {operacion === "margen" && puedeRecalcularMargen && <>
       <hr style={{ margin: "22px 0" }} /><div className="page-header"><div><h3>Excepción individual</h3><p>Después del ajuste general, corregí solamente los productos que necesiten otro margen.</p></div></div>

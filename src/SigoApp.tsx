@@ -110,7 +110,7 @@ export default function SigoApp({ empresa, initialSection = "Inicio", purchasesO
           {section === "Inicio" && <Inicio empresa={empresa} onProductos={() => setSection("Productos")} onStock={() => setSection("Stock")} onCaja={() => setSection("Ventas")} />}
           {section === "Productos" && <Productos key={empresa.empresa_id} empresaId={empresa.empresa_id} puedeEditar={puedeEditarProductos} />}
           {section === "Stock" && <Stock key={empresa.empresa_id} empresaId={empresa.empresa_id} />}
-          {section === "Lista de precios" && <ListaPreciosSection empresaId={empresa.empresa_id} puedeEditar={puedeEditarProductos} />}
+          {section === "Lista de precios" && <ListaPreciosSection key={empresa.empresa_id} empresaId={empresa.empresa_id} puedeEditar={puedeEditarProductos} />}
           {section === "Ofertas y etiquetas" && <OfertasEtiquetasSection empresaId={empresa.empresa_id} />}
           {section === "Ventas por día" && <IngresosDiariosOperativos empresaId={empresa.empresa_id} />}
           {section === "Stock vs Inventario" && <StockVsInventario key={empresa.empresa_id} empresaId={empresa.empresa_id} />}
@@ -734,17 +734,34 @@ export function Stock({ empresaId }: { empresaId: string }) {
   );
 }
 
-function ListaPreciosSection({ empresaId, puedeEditar }: { empresaId: string; puedeEditar: boolean }) {
-  const [productos, setProductos] = useState<ProductoSigo[]>([]);
+export function ListaPreciosSection({ empresaId, puedeEditar }: { empresaId: string; puedeEditar: boolean }) {
+  const [productos, setProductos] = useState<ProductoSigo[] | null>(null);
   const [error, setError] = useState("");
-  async function cargarLista() {
-    try { setError(""); setProductos(await listarProductosSigo(empresaId)); }
-    catch (e) { setError(e instanceof Error ? e.message : "No se pudo cargar la lista de precios."); }
+  async function cargarLista(signal?: AbortSignal) {
+    setError("");
+    try {
+      const lista = await listarProductosSigo(empresaId, signal);
+      if (!signal?.aborted) setProductos(lista);
+    } catch (e) {
+      if (signal?.aborted) return;
+      setError(e instanceof Error ? e.message : "No se pudo cargar la lista de precios.");
+      throw e;
+    }
   }
-  useEffect(() => { void cargarLista(); }, [empresaId]);
+  useEffect(() => {
+    const control = new AbortController();
+    void cargarLista(control.signal).catch(() => {});
+    return () => control.abort();
+  }, [empresaId]);
   return <div className="products-page">
-    {error ? <p className="form-error" role="alert">{error}</p> : null}
-    <ListaPreciosManager empresaId={empresaId} productos={productos} puedeEditar={puedeEditar} onUpdated={cargarLista} />
+    {error && <div role="alert">{error} <button type="button" className="admin-button" onClick={() => {
+      setProductos(null);
+      void cargarLista().catch(() => {});
+    }}>Reintentar carga</button></div>}
+    {productos === null ? !error && <p role="status">Cargando la lista completa de precios…</p> :
+      <fieldset disabled={Boolean(error)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <ListaPreciosManager empresaId={empresaId} productos={productos} puedeEditar={puedeEditar} onUpdated={cargarLista} />
+      </fieldset>}
   </div>;
 }
 
