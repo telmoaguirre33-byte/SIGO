@@ -60,7 +60,7 @@ try {
     page.on('pageerror',err=>console.error(err.message));
     page.setDefaultTimeout(8000);
     await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>');
-    await page.addStyleTag({content:fs.readFileSync('src/index.css','utf8')});
+    await page.addStyleTag({content:fs.readFileSync('src/index.css','utf8')+fs.readFileSync('src/don-benchmark.css','utf8')});
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const button=page.locator('.form-actions .primary-button').first();
     await page.getByText('Elegí el redondeo',{exact:true}).waitFor();
